@@ -336,17 +336,18 @@ export function saveProjectSessionData(
   data: ProjectCashflowSessionData
 ): void {
   if (typeof window === "undefined") return;
-
   try {
     window.sessionStorage.setItem(
       getProjectSessionStorageKey(slug),
       JSON.stringify(data)
     );
+    window.dispatchEvent(
+      new CustomEvent("project-cashflow:updated", { detail: { slug } })
+    );
   } catch (err) {
     console.warn("Failed to save project cashflow to sessionStorage:", err);
   }
 }
-
 export function clearProjectSessionData(slug: string): void {
   if (typeof window === "undefined") return;
 

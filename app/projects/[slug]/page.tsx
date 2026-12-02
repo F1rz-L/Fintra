@@ -70,7 +70,8 @@ const SMALL_WORDS = new Set([
 ]);
 
 function formatProjectTitle(rawSlug: string, queryName?: string | null): string {
-  const source = queryName?.trim() || decodeURIComponent(rawSlug).replace(/-/g, " ");
+  const source =
+    queryName?.trim() || decodeURIComponent(rawSlug).replace(/-/g, " ");
   const words = source.split(/\s+/).filter(Boolean);
 
   return words
@@ -79,7 +80,11 @@ function formatProjectTitle(rawSlug: string, queryName?: string | null): string 
       if (idx > 0 && SMALL_WORDS.has(lower)) {
         return lower;
       }
-      if (word.length <= 4 && word === word.toUpperCase() && /[A-Z]/.test(word)) {
+      if (
+        word.length <= 4 &&
+        word === word.toUpperCase() &&
+        /[A-Z]/.test(word)
+      ) {
         return word;
       }
       return lower.charAt(0).toUpperCase() + lower.slice(1);
@@ -87,10 +92,72 @@ function formatProjectTitle(rawSlug: string, queryName?: string | null): string 
     .join(" ");
 }
 
+function RadialProgress({
+  ratio,
+  size = 140,
+  stroke = 12,
+  ready = false,
+}: {
+  ratio: number;
+  size?: number;
+  stroke?: number;
+  ready?: boolean;
+}) {
+  const clamped = Math.max(0, Math.min(1, ratio));
+  const radius = (size - stroke) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const dash = circumference * clamped;
+  const gap = circumference - dash;
+  const percent = Math.round(clamped * 100);
+
+  return (
+    <div
+      className="relative inline-flex items-center justify-center"
+      style={{ width: size, height: size }}
+    >
+      <svg width={size} height={size} className="-rotate-90">
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={stroke}
+          className="text-base-content/10"
+        />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={`${dash} ${gap}`}
+          className={ready ? "text-emerald-400" : "text-amber-400"}
+          style={{ transition: "stroke-dasharray 300ms ease" }}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span
+          className={`text-xl font-bold tabular-nums ${ready ? "text-emerald-400" : "text-amber-400"
+            }`}
+        >
+          {percent}%
+        </span>
+        <span className="text-[10px] uppercase tracking-wider opacity-60">
+          to termin
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function ProjectDetailContent() {
   const params = useParams<{ slug: string }>();
   const searchParams = useSearchParams();
   const rawSlug = params?.slug ?? "default-project";
+  const [isMobileFormOpen, setIsMobileFormOpen] = useState(false);
 
   const projectTitle = formatProjectTitle(rawSlug, searchParams.get("name"));
 
@@ -156,7 +223,19 @@ function ProjectDetailContent() {
   const projectedCash =
     plannedSeries[plannedSeries.length - 1]?.balance ?? currentCash;
 
-  const belowTerminWarning = currentCash < terminThreshold;
+  const terminTarget = terminThreshold;
+  const realizedSpend = useMemo(() => {
+    return transactions.reduce((sum, tx) => {
+      if (tx.status !== "realized") return sum;
+      if (tx.kind !== "outflow") return sum;
+      return sum + tx.amount;
+    }, 0);
+  }, [transactions]);
+
+  const terminRatio = terminTarget > 0 ? realizedSpend / terminTarget : 1;
+  const remainingToTermin = Math.max(0, terminTarget - realizedSpend);
+  const readyForReimbursement =
+    terminTarget > 0 && realizedSpend >= terminTarget;
 
   const filteredTransactions = useMemo(() => {
     const sorted = [...transactions].sort((a, b) =>
@@ -228,39 +307,14 @@ function ProjectDetailContent() {
     ];
 
     const zeroScaled = toSoftCurve(0);
-    const terminScaled = toSoftCurve(terminThreshold);
 
-    const bandPlugin: Plugin<"line"> = {
-      id: "detailTerminBand",
+    const stageDividerPlugin: Plugin<"line"> = {
+      id: "detailStageDivider",
       beforeDatasetsDraw(chart) {
         const { ctx, chartArea, scales } = chart;
         if (!chartArea || !scales.x || !scales.y) return;
 
         ctx.save();
-
-        const yTermin = scales.y.getPixelForValue(terminScaled);
-        const clampedY = Math.max(
-          chartArea.top,
-          Math.min(chartArea.bottom, yTermin)
-        );
-
-        if (chartArea.bottom > clampedY) {
-          ctx.fillStyle = "rgba(245, 158, 11, 0.12)";
-          ctx.fillRect(
-            chartArea.left,
-            clampedY,
-            chartArea.right - chartArea.left,
-            chartArea.bottom - clampedY
-          );
-
-          ctx.beginPath();
-          ctx.setLineDash([3, 3]);
-          ctx.lineWidth = 1;
-          ctx.strokeStyle = "rgba(245, 158, 11, 0.55)";
-          ctx.moveTo(chartArea.left, clampedY);
-          ctx.lineTo(chartArea.right, clampedY);
-          ctx.stroke();
-        }
 
         if (splitIndex > 0 && splitIndex < labels.length) {
           const prevX = scales.x.getPixelForValue(splitIndex - 1);
@@ -345,8 +399,7 @@ function ProjectDetailContent() {
               const v = ctx.parsed.y;
               if (v === null || v === undefined) return "";
               const real = fromSoftCurve(v);
-              const tag = real < terminThreshold ? " • Termin warning" : "";
-              return `${ctx.dataset.label}: ${formatRupiah(real, true)}${tag}`;
+              return `${ctx.dataset.label}: ${formatRupiah(real, true)}`;
             },
           },
         },
@@ -382,7 +435,7 @@ function ProjectDetailContent() {
       type: "line",
       data,
       options,
-      plugins: [bandPlugin],
+      plugins: [stageDividerPlugin],
     });
 
     return () => {
@@ -391,10 +444,10 @@ function ProjectDetailContent() {
         chartRef.current = null;
       }
     };
-  }, [realizedSeries, plannedSeries, terminThreshold]);
+  }, [realizedSeries, plannedSeries]);
 
   return (
-    <div className="max-w-7xl mx-auto px-3 py-4 sm:px-6 sm:py-6 space-y-4 sm:space-y-6 overflow-x-clip">
+    <div className="max-w-7xl mx-auto px-3 py-4 sm:px-6 sm:py-6 space-y-4 sm:space-y-6">
       {/* Header & Summary Stats */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div className="min-w-0 space-y-1">
@@ -403,11 +456,14 @@ function ProjectDetailContent() {
               ← Projects
             </Link>
             <span className="badge badge-ghost badge-xs">Session Draft</span>
-            {belowTerminWarning && (
-              <span className="badge badge-warning badge-soft badge-xs">
-                Termin Warning
-              </span>
-            )}
+            <span
+              className={`badge badge-xs ${readyForReimbursement
+                  ? "badge-success badge-soft"
+                  : "badge-ghost opacity-75"
+                }`}
+            >
+              {readyForReimbursement ? "Ready for reimbursement" : "Spending"}
+            </span>
           </div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight break-words">
             {projectTitle}
@@ -423,37 +479,13 @@ function ProjectDetailContent() {
             Reset Session Data
           </button>
 
-          {/* Termin threshold editor */}
-          <label className="flex items-center gap-2 shrink-0">
-            <span className="text-[11px] sm:text-xs opacity-70 whitespace-nowrap">
-              Termin threshold
-            </span>
-            <div className="join">
-              <span className="btn btn-xs sm:btn-sm join-item no-animation cursor-default pointer-events-none px-2">
-                Rp
-              </span>
-              <input
-                type="text"
-                inputMode="numeric"
-                className="input input-bordered input-xs sm:input-sm join-item w-28 sm:w-32 tabular-nums"
-                value={terminThreshold.toLocaleString("id-ID")}
-                onChange={(e) => {
-                  const digits = e.target.value.replace(/[^0-9]/g, "");
-                  setTerminThreshold(digits ? Number(digits) : 0);
-                  setIsDirty(true);
-                }}
-                aria-label="Termin threshold in IDR"
-              />
-            </div>
-          </label>
-
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3 w-full">
             <div className="stat bg-base-200 rounded-box px-3.5 py-2 sm:px-4 sm:py-2.5 border border-base-content/10 min-w-0">
               <div className="stat-title text-[11px] sm:text-xs truncate">
                 Current Cash
               </div>
               <div
-                className={`stat-value text-base sm:text-lg tabular-nums truncate ${belowTerminWarning ? "text-amber-400" : "text-emerald-400"
+                className={`stat-value text-base sm:text-lg tabular-nums truncate ${currentCash < 0 ? "text-rose-400" : "text-emerald-400"
                   }`}
               >
                 {formatCompactRupiah(currentCash, true)}
@@ -482,9 +514,6 @@ function ProjectDetailContent() {
             <h2 className="card-title text-sm sm:text-base">
               Running Cashflow Timeline
             </h2>
-            <span className="badge badge-warning badge-soft badge-xs sm:badge-sm self-start sm:self-auto">
-              Termin warning &lt; {formatCompactRupiah(terminThreshold, true)}
-            </span>
           </div>
           <div className="h-[42svh] min-h-[240px] max-h-[420px] sm:h-[46dvh] w-full">
             <canvas ref={canvasRef} />
@@ -493,14 +522,84 @@ function ProjectDetailContent() {
       </div>
 
       {/* CRUD Form & Responsive Ledger */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
-        <div className="lg:col-span-4 min-w-0 sticky top-4 z-10 self-start">
-          <TransactionForm
-            editingTx={editingTx}
-            onSubmit={handleSubmit}
-            onCancelEdit={() => setEditingId(null)}
-          />
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start pb-24 lg:pb-0">
+        <div className="lg:col-span-4 min-w-0 space-y-4 sm:space-y-6">
+          {/* Termin radial progress card — NOT sticky */}
+          <div className="card card-border bg-base-200/80">
+            <div className="card-body p-4 sm:p-5 flex flex-col items-center justify-center gap-3 text-center">
+              <h2 className="card-title text-sm sm:text-base">
+                Termin Progress
+              </h2>
+
+              <RadialProgress
+                ratio={terminRatio}
+                ready={readyForReimbursement}
+                size={150}
+                stroke={14}
+              />
+
+              <div className="w-full space-y-1">
+                <div className="flex items-center justify-between text-[11px] tabular-nums">
+                  <span className="opacity-70">Spent</span>
+                  <span className="font-semibold">
+                    {formatRupiah(realizedSpend, true)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[11px] tabular-nums">
+                  <span className="opacity-70">Termin target</span>
+                  <span className="font-semibold">
+                    {formatRupiah(terminTarget, true)}
+                  </span>
+                </div>
+                <div className="divider my-1" />
+                <div
+                  className={`text-xs font-semibold ${readyForReimbursement
+                      ? "text-emerald-400"
+                      : "text-amber-400"
+                    }`}
+                >
+                  {readyForReimbursement
+                    ? "Reimbursement unlocked"
+                    : `${formatCompactRupiah(remainingToTermin)} until termin`}
+                </div>
+
+                {/* Editable termin threshold */}
+                <label className="form-control w-full pt-2">
+                  <span className="label-text text-[11px] opacity-70 mb-1 text-left">
+                    Termin threshold
+                  </span>
+                  <div className="join w-full">
+                    <span className="btn btn-xs join-item no-animation cursor-default pointer-events-none px-2">
+                      Rp
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      className="input input-bordered input-xs join-item w-full tabular-nums"
+                      value={terminThreshold.toLocaleString("id-ID")}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/[^0-9]/g, "");
+                        setTerminThreshold(digits ? Number(digits) : 0);
+                        setIsDirty(true);
+                      }}
+                      aria-label="Termin threshold in IDR"
+                    />
+                  </div>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          {/* Desktop Form Wrapper — Sticky */}
+          <div className="hidden lg:block lg:sticky lg:top-4 self-start">
+            <TransactionForm
+              editingTx={editingTx}
+              onSubmit={handleSubmit}
+              onCancelEdit={() => setEditingId(null)}
+            />
+          </div>
         </div>
+
         <TransactionLedger
           transactions={filteredTransactions}
           statusFilter={statusFilter}
@@ -509,6 +608,91 @@ function ProjectDetailContent() {
           onEdit={handleEdit}
           onDelete={handleDelete}
         />
+      </div>
+
+            {/* Mobile Bottom Dock Form */}
+      <div className="lg:hidden fixed left-0 right-0 bottom-0 z-[100] flex flex-col justify-end pointer-events-none pb-4 px-4 sm:px-6">
+        <div
+          className={`pointer-events-auto w-full max-w-7xl mx-auto bg-base-200/95 backdrop-blur-md rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.3)] border border-base-content/10 overflow-hidden transition-all duration-300 ease-in-out
+            ${
+              isMobileFormOpen
+                ? "max-h-[85dvh]"
+                : "max-h-[3.75rem]"
+            }`}
+        >
+          {/* Top Bar */}
+          <div className="h-[3.75rem] flex items-center justify-between px-4 bg-base-200">
+            <span className="text-sm font-semibold truncate pr-2">
+              {editingTx ? "Edit Transaction" : "New Transaction"}
+            </span>
+            
+            <div className="flex items-center gap-2 shrink-0">
+              {editingTx && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost text-error"
+                  onClick={() => {
+                    setEditingId(null);
+                    setIsMobileFormOpen(false);
+                  }}
+                >
+                  Cancel
+                </button>
+              )}
+              
+              <button
+                type="button"
+                onClick={() => setIsMobileFormOpen((prev) => !prev)}
+                className="w-8 h-8 rounded-full bg-base-300 flex items-center justify-center transition-colors hover:bg-base-300/80"
+                aria-label="Toggle form"
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className={`w-4 h-4 transition-transform duration-300 ${
+                    isMobileFormOpen ? "rotate-180" : ""
+                  }`}
+                >
+                  <path d="M18 15l-6-6-6 6" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          {/* The Form itself */}
+          <div
+            className={`grid transition-all duration-300 ease-in-out ${
+              isMobileFormOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+            }`}
+          >
+            <div className="overflow-hidden">
+              <div className="max-h-[calc(85dvh-3.75rem)] overflow-y-auto">
+                <style>{`
+                  .mobile-form-wrapper .form-header { display: none; }
+                `}</style>
+                <div className="mobile-form-wrapper">
+                  <TransactionForm
+                    editingTx={editingTx}
+                    onSubmit={(draft) => {
+                      handleSubmit(draft);
+                      setIsMobileFormOpen(false);
+                    }}
+                    onCancelEdit={() => {
+                      setEditingId(null);
+                      setIsMobileFormOpen(false);
+                    }}
+                    className="border-none shadow-none rounded-none bg-transparent pb-safe"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

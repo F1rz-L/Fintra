@@ -57,19 +57,9 @@ export function TransactionLedger({
       <div className="card-body p-3.5 sm:p-6 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="space-y-0.5">
-            <h2 className="card-title text-sm sm:text-base">
+            <h2 className="card-title text-md sm:text-base">
               Transaction Ledger ({transactions.length})
             </h2>
-            <div className="flex items-center gap-3 text-[11px] opacity-80">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                Realized (Solid / Settled)
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full border border-dashed border-indigo-400 bg-indigo-500/20" />
-                Planned (Forecast / Dashed)
-              </span>
-            </div>
           </div>
 
           <div className="join self-start sm:self-auto">
@@ -77,9 +67,8 @@ export function TransactionLedger({
               <button
                 key={tab}
                 type="button"
-                className={`btn btn-xs join-item capitalize ${
-                  statusFilter === tab ? "btn-active btn-neutral" : ""
-                }`}
+                className={`btn btn-xs join-item capitalize ${statusFilter === tab ? "btn-active btn-neutral" : ""
+                  }`}
                 onClick={() => onStatusFilterChange(tab)}
               >
                 {tab}
@@ -98,11 +87,10 @@ export function TransactionLedger({
             return (
               <div
                 key={tx.id}
-                className={`rounded-box p-3 space-y-2 transition-colors ${
-                  isPlanned
+                className={`rounded-box p-3 space-y-2 transition-colors ${isPlanned
                     ? "border border-dashed border-indigo-400/50 bg-indigo-500/[0.05]"
                     : "border border-solid border-emerald-500/25 bg-base-100/80"
-                }`}
+                  }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -132,11 +120,9 @@ export function TransactionLedger({
 
                 <div className="flex items-center justify-between text-xs pt-1 border-t border-base-content/10">
                   <span
-                    className={`font-semibold tabular-nums ${
-                      isPlanned ? "italic opacity-90" : ""
-                    } ${
-                      tx.kind === "inflow" ? "text-emerald-400" : "text-rose-400"
-                    }`}
+                    className={`font-semibold tabular-nums ${isPlanned ? "italic opacity-90" : ""
+                      } ${tx.kind === "inflow" ? "text-emerald-400" : "text-rose-400"
+                      }`}
                   >
                     {formatRupiah(signedAmount, true)}
                   </span>
@@ -206,22 +192,14 @@ export function TransactionLedger({
                 return (
                   <tr
                     key={tx.id}
-                    className={`border-b border-base-content/10 transition-colors ${
-                      isPlanned
+                    className={`border-b border-base-content/10 transition-colors ${isPlanned
                         ? "bg-indigo-500/[0.06] hover:bg-indigo-500/[0.11]"
                         : "bg-transparent hover:bg-emerald-500/[0.05]"
-                    }`}
+                      }`}
                   >
                     <td className="whitespace-nowrap tabular-nums">{tx.date}</td>
                     <td className="font-medium">
                       <span className="inline-flex items-center gap-2">
-                        <span
-                          className={`w-1.5 h-4 rounded-full shrink-0 ${
-                            isPlanned
-                              ? "border border-dashed border-indigo-400 bg-indigo-400/20"
-                              : "bg-emerald-400"
-                          }`}
-                        />
                         <span>{tx.title}</span>
                       </span>
                       {tx.isTermin && (
@@ -242,13 +220,11 @@ export function TransactionLedger({
                       )}
                     </td>
                     <td
-                      className={`text-right whitespace-nowrap tabular-nums font-semibold ${
-                        isPlanned ? "italic opacity-90" : ""
-                      } ${
-                        tx.kind === "inflow"
+                      className={`text-right whitespace-nowrap tabular-nums font-semibold ${isPlanned ? "italic opacity-90" : ""
+                        } ${tx.kind === "inflow"
                           ? "text-emerald-400"
                           : "text-rose-400"
-                      }`}
+                        }`}
                     >
                       {formatRupiah(signedAmount, true)}
                     </td>

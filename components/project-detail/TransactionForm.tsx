@@ -26,12 +26,14 @@ type TransactionFormProps = {
   editingTx: TransactionItem | null;
   onSubmit: (draft: TransactionDraft) => void;
   onCancelEdit: () => void;
+  className?: string; // <-- Added
 };
 
 export function TransactionForm({
   editingTx,
   onSubmit,
   onCancelEdit,
+  className = "",
 }: TransactionFormProps) {
   const [date, setDate] = useState<string>(DEFAULT_DATE);
   const [title, setTitle] = useState<string>("");
@@ -70,7 +72,6 @@ export function TransactionForm({
     }
   }, [editingTx]);
 
-  // Termin is only meaningful for inflows — force it off when switching to outflow.
   const handleKindChange = (next: TransactionKind) => {
     setKind(next);
     if (next === "outflow") setIsTermin(false);
@@ -102,7 +103,6 @@ export function TransactionForm({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    // Strip any non-digit characters, then parse so formatting/spacing can't break it.
     const numericAmount = Number(amountInput.replace(/[^0-9]/g, ""));
     if (!title.trim() || !numericAmount || numericAmount <= 0) return;
 
@@ -122,10 +122,10 @@ export function TransactionForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className="card card-border bg-base-200/80 lg:col-span-4 w-full min-w-0 lg:sticky lg:top-4 lg:self-start lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto"
+      className={`card card-border bg-base-200/80 w-full min-w-0 ${className}`}
     >
       <div className="card-body p-3.5 sm:p-6 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="form-header flex items-center justify-between">
           <h2 className="card-title text-sm sm:text-base">
             {editingTx ? "Edit Transaction" : "New Transaction"}
           </h2>
@@ -140,7 +140,6 @@ export function TransactionForm({
           )}
         </div>
 
-        {/* Pill Switch for Type */}
         <div className="form-control min-w-0">
           <span className="label-text text-xs mb-1.5">Type</span>
           <div className="grid grid-cols-2 gap-1 p-1 rounded-full bg-base-100/80 border border-base-content/10">
@@ -169,7 +168,6 @@ export function TransactionForm({
           </div>
         </div>
 
-        {/* Pill Switch for Stage */}
         <div className="form-control min-w-0">
           <span className="label-text text-xs mb-1.5">Stage</span>
           <div className="grid grid-cols-2 gap-1 p-1 rounded-full bg-base-100/80 border border-base-content/10">
@@ -234,7 +232,6 @@ export function TransactionForm({
           />
         </label>
 
-        {/* Termin is only available for inflows */}
         {kind === "inflow" && (
           <label className="label cursor-pointer justify-start gap-2 pt-1">
             <input
