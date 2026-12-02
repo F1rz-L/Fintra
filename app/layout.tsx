@@ -16,13 +16,18 @@ export const metadata: Metadata = {
   title: "Dyva Fintra",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   return (
-    <html
-      lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
-    >
-      <body className="min-h-full flex flex-col">{children}</body>
+    <html lang="en" className="h-full overflow-x-clip">
+      <body className="min-h-full flex flex-col overflow-x-clip">
+        <main className="flex-1 min-w-0 w-full overflow-x-clip">
+          {children}
+        </main>
+      </body>
     </html>
   );
 }
