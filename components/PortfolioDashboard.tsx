@@ -263,7 +263,7 @@ export function PortfolioDashboard({
     aggregate.realizedSeries.length > 0 || aggregate.plannedSeries.length > 0;
 
   return (
-    <section className="card card-border bg-base-200/80 w-full">
+    <section className="card card-border bg-base-100w-full">
       <div className="card-body p-3.5 sm:p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="card-title text-sm sm:text-base">
@@ -276,7 +276,7 @@ export function PortfolioDashboard({
 
         {/* KPI inner cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
-          <div className="stat bg-base-100/70 rounded-box px-3.5 py-2.5 border border-base-content/10 min-w-0">
+          <div className="stat bg-base-200 rounded-box px-3.5 py-2.5 border border-base-content/10 min-w-0">
             <div className="stat-title text-[11px] sm:text-xs truncate">
               Total Realized Cash
             </div>
@@ -289,7 +289,7 @@ export function PortfolioDashboard({
             </div>
           </div>
 
-          <div className="stat bg-base-100/70 rounded-box px-3.5 py-2.5 border border-base-content/10 min-w-0">
+          <div className="stat bg-base-200 rounded-box px-3.5 py-2.5 border border-base-content/10 min-w-0">
             <div className="stat-title text-[11px] sm:text-xs truncate">
               Total Projected End
             </div>
@@ -302,7 +302,7 @@ export function PortfolioDashboard({
             </div>
           </div>
 
-          <div className="stat bg-base-100/70 rounded-box px-3.5 py-2.5 border border-base-content/10 min-w-0">
+          <div className="stat bg-base-200 rounded-box px-3.5 py-2.5 border border-base-content/10 min-w-0">
             <div className="stat-title text-[11px] sm:text-xs truncate">
               Net Realized Flow
             </div>
@@ -319,7 +319,7 @@ export function PortfolioDashboard({
         </div>
 
         {/* Health strip inner card */}
-        <div className="rounded-box border border-base-content/10 bg-base-100/60 px-3.5 py-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] sm:text-xs opacity-90">
+        <div className="rounded-box border border-base-content/10 bg-base-200 px-3.5 py-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] sm:text-xs opacity-90">
           <span>
             <strong className="tabular-nums">{totals.total}</strong> project
             {totals.total === 1 ? "" : "s"}
@@ -337,7 +337,7 @@ export function PortfolioDashboard({
         </div>
 
         {/* Chart inner card */}
-        <div className="rounded-box border border-base-content/10 bg-base-100/60 p-3">
+        <div className="rounded-box  bg-base-100 p-3">
           <div className="flex items-center justify-between gap-2 mb-1">
             <h3 className="text-xs sm:text-sm font-semibold">
               Portfolio Running Cashflow

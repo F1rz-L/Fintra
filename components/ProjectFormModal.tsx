@@ -5,15 +5,12 @@ import React, { useEffect, useState } from "react";
 export type ProjectFormValues = {
   name: string;
   description: string;
-  seed: boolean;
 };
 
 type ProjectFormModalProps = {
   open: boolean;
   mode: "create" | "edit";
   initialValues: ProjectFormValues;
-  /** Hide/disable seed toggle (e.g. when editing a project that already has data). */
-  seedToggleDisabled?: boolean;
   onCancel: () => void;
   onSubmit: (values: ProjectFormValues) => void;
 };
@@ -22,20 +19,17 @@ export function ProjectFormModal({
   open,
   mode,
   initialValues,
-  seedToggleDisabled = false,
   onCancel,
   onSubmit,
 }: ProjectFormModalProps) {
   const [name, setName] = useState(initialValues.name);
   const [description, setDescription] = useState(initialValues.description);
-  const [seed, setSeed] = useState(initialValues.seed);
   const [touched, setTouched] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setName(initialValues.name);
     setDescription(initialValues.description);
-    setSeed(initialValues.seed);
     setTouched(false);
   }, [open, initialValues]);
 
@@ -50,7 +44,6 @@ export function ProjectFormModal({
     onSubmit({
       name: name.trim(),
       description: description.trim(),
-      seed,
     });
   };
 
@@ -90,46 +83,8 @@ export function ProjectFormModal({
             />
           </label>
 
-          {mode === "create" && (
-            <label className="label cursor-pointer justify-start gap-2 pt-1">
-              <input
-                type="checkbox"
-                className="checkbox checkbox-sm checkbox-primary"
-                checked={seed}
-                onChange={(e) => setSeed(e.target.checked)}
-              />
-              <span className="label-text text-xs">
-                Seed project with dummy data
-              </span>
-            </label>
-          )}
-
-          {mode === "edit" && seedToggleDisabled && (
-            <p className="text-[11px] opacity-60">
-              This project already has transaction data, so seeding is disabled.
-            </p>
-          )}
-
-          {mode === "edit" && !seedToggleDisabled && (
-            <label className="label cursor-pointer justify-start gap-2 pt-1">
-              <input
-                type="checkbox"
-                className="checkbox checkbox-sm checkbox-primary"
-                checked={seed}
-                onChange={(e) => setSeed(e.target.checked)}
-              />
-              <span className="label-text text-xs">
-                Seed project with dummy data (project is currently empty)
-              </span>
-            </label>
-          )}
-
           <div className="modal-action">
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={onCancel}
-            >
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel}>
               Cancel
             </button>
             <button type="submit" className="btn btn-primary btn-sm">
@@ -138,12 +93,7 @@ export function ProjectFormModal({
           </div>
         </form>
       </div>
-      <button
-        type="button"
-        className="modal-backdrop"
-        aria-label="Close"
-        onClick={onCancel}
-      />
+      <button type="button" className="modal-backdrop" aria-label="Close" onClick={onCancel} />
     </div>
   );
 }
