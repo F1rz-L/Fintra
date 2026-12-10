@@ -15,6 +15,14 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  async rewrites() {
+    return [
+      {
+        source: '/api/proxy/:path*',
+        destination: 'https://api.dyvafintrack.my.id/api/v1/:path*',
+      },
+    ];
+  },
 };
 
 export default nextConfig;
