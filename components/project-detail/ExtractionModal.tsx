@@ -55,7 +55,7 @@ export function ExtractionModal({
       formData.append("file", file);
 
       const token = localStorage.getItem("dyva_token");
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api/v1";
+      const apiUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080/api/v1";
       const endpoint = mode === "budget" ? "budget-extractions" : "expense-extractions";
 
       const res = await fetch(`${apiUrl}/projects/${projectId}/${endpoint}`, {

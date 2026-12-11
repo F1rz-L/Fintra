@@ -234,7 +234,7 @@ function ProjectDetailContent() {
             const formData = new FormData();
             formData.append("file", draft.file);
             const token = localStorage.getItem("dyva_token");
-            await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api/v1"}/transaction/${res.transaction_id}/file`, {
+            await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080/api/v1"}/transaction/${res.transaction_id}/file`, {
               method: "PUT",
               headers: { Authorization: `Bearer ${token}` },
               body: formData,

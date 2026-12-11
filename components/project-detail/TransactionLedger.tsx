@@ -24,7 +24,7 @@ function AttachmentButton({ transactionId }: { transactionId: string }) {
     setIsDownloading(true);
     try {
       const token = localStorage.getItem("dyva_token");
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api/v1";
+      const apiUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080/api/v1";
       
       const response = await fetch(`${apiUrl}/transaction/${transactionId}/file`, {
         headers: {

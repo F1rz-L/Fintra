@@ -1,0 +1,11 @@
+.git
+.next
+node_modules
+coverage
+build
+out
+.env*
+*.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
