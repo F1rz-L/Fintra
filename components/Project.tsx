@@ -20,8 +20,6 @@ import {
   formatCompactRupiah,
   formatRupiah,
   fromSoftCurve,
-  generateDummyTransactions,
-  buildSeriesFromTransactions,
   toSoftCurve,
   type BalancePoint,
   type TransactionItem,
@@ -39,48 +37,34 @@ Chart.register(
 );
 
 export interface ProjectProps {
-  name?: string;
+  name: string;
   title?: string;
   description?: string;
   realizedSeries?: BalancePoint[];
   plannedSeries?: BalancePoint[];
-  /** Fixed spend target that must be reached before reimbursement can be asked. */
   terminTargetIdr?: number;
-  /** Optional transactions — used to compute realized spend for the progress bar. */
   transactions?: TransactionItem[];
+  isLoading?: boolean; // <-- Added for buffering
 }
 
 export default function Project({
   name,
-  title = "Projek ###",
+  title,
   description,
-  realizedSeries: propRealized,
-  plannedSeries: propPlanned,
+  realizedSeries = [],
+  plannedSeries = [],
   terminTargetIdr = DEFAULT_TERMIN_THRESHOLD_IDR,
-  transactions: propTransactions,
+  transactions = [],
+  isLoading = false,
 }: ProjectProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const chartInstanceRef = useRef<
     Chart<"line", (number | null)[], string> | null
   >(null);
 
-  const projectName = name ?? title;
+  const projectName = name ?? title ?? "Projek";
   const hasDescription =
     typeof description === "string" && description.trim().length > 0;
-
-  const seeded = useMemo(() => {
-    if (propRealized && propPlanned) return null;
-    const s = generateDummyTransactions(projectName);
-    return {
-      startingBalance: s.startingBalance,
-      transactions: s.transactions,
-      series: buildSeriesFromTransactions(s.startingBalance, s.transactions),
-    };
-  }, [projectName, propRealized, propPlanned]);
-
-  const realizedSeries = propRealized ?? seeded?.series.realizedSeries ?? [];
-  const plannedSeries = propPlanned ?? seeded?.series.plannedSeries ?? [];
-  const transactions = propTransactions ?? seeded?.transactions ?? [];
 
   const currentBalance = useMemo(() => {
     return realizedSeries[realizedSeries.length - 1]?.balance ?? 0;
@@ -109,7 +93,7 @@ export default function Project({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || isLoading) return;
 
     const labels = [
       ...realizedSeries.map((d) => d.date),
@@ -267,10 +251,36 @@ export default function Project({
         chartInstanceRef.current = null;
       }
     };
-  }, [realizedSeries, plannedSeries]);
+  }, [realizedSeries, plannedSeries, isLoading]);
+
+  const hasData = transactions.length > 0;
+
+  // Render Skeleton if loading
+  if (isLoading) {
+    return (
+      <div className="card w-full flex flex-col md:flex-row animate-pulse">
+        <div className="card-body flex-2 min-w-0 justify-between gap-4">
+          <div className="space-y-2 min-w-0">
+            <div className="h-6 bg-base-300 rounded w-3/4"></div>
+            <div className="h-4 bg-base-300 rounded w-1/2"></div>
+          </div>
+          <div className="space-y-2 pt-1">
+            <div className="h-16 bg-base-300 rounded-box"></div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="h-12 bg-base-300 rounded-box"></div>
+              <div className="h-12 bg-base-300 rounded-box"></div>
+            </div>
+          </div>
+        </div>
+        <div className="flex-2 p-4 h-56 min-w-[300px] flex items-center justify-center">
+          <span className="loading loading-spinner text-primary"></span>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="card card-border bg-base-200/80 w-full flex flex-col md:flex-row">
+    <div className="card w-full flex flex-col md:flex-row">
       <div className="card-body flex-2 min-w-0 justify-between gap-4">
         <div className="space-y-1 min-w-0">
           <div className="flex items-start justify-between gap-2">
@@ -278,11 +288,10 @@ export default function Project({
               {projectName}
             </h2>
             <span
-              className={`badge badge-sm shrink-0 mt-0.5 ${
-                readyForReimbursement
+              className={`badge badge-sm shrink-0 mt-0.5 ${readyForReimbursement
                   ? "badge-success badge-soft"
                   : "badge-ghost opacity-75"
-              }`}
+                }`}
             >
               {readyForReimbursement ? "Ready for reimbursement" : "Spending"}
             </span>
@@ -296,24 +305,22 @@ export default function Project({
 
         <div className="space-y-2 pt-1">
           {/* Termin / reimbursement progress card */}
-          <div className="rounded-box bg-base-100/60 px-2.5 py-2 border border-base-content/5 space-y-1.5">
+          <div className="rounded-box px-2.5 py-2 space-y-1.5 bg-base-200/50 border border-base-content/5">
             <div className="flex items-center justify-between gap-2">
               <div className="text-[10px] uppercase tracking-wider opacity-60">
                 Termin Progress
               </div>
               <div
-                className={`text-[10px] font-semibold tabular-nums ${
-                  readyForReimbursement ? "text-emerald-400" : "text-amber-400"
-                }`}
+                className={`text-[10px] font-semibold tabular-nums ${readyForReimbursement ? "text-emerald-500" : "text-amber-500"
+                  }`}
               >
                 {progressPercent}%
               </div>
             </div>
 
             <progress
-              className={`progress w-full h-2 ${
-                readyForReimbursement ? "progress-success" : "progress-warning"
-              }`}
+              className={`progress w-full h-2 ${readyForReimbursement ? "progress-success" : "progress-warning"
+                }`}
               value={progressRatio * 100}
               max={100}
             />
@@ -323,11 +330,11 @@ export default function Project({
                 Spent {formatCompactRupiah(realizedSpend)}
               </span>
               {readyForReimbursement ? (
-                <span className="text-emerald-400 font-semibold">
+                <span className="text-emerald-500 font-semibold">
                   Reimbursement unlocked
                 </span>
               ) : (
-                <span className="text-amber-400 font-semibold">
+                <span className="text-amber-500 font-semibold">
                   {formatCompactRupiah(remainingToTermin)} to termin
                 </span>
               )}
@@ -335,23 +342,22 @@ export default function Project({
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <div className="rounded-box bg-base-100/60 px-2.5 py-2 border border-base-content/5">
+            <div className="rounded-box px-2.5 py-2 bg-base-200/50 border border-base-content/5">
               <div className="text-[10px] uppercase tracking-wider opacity-60">
                 Current Cash
               </div>
-              <div className="text-xs font-semibold tabular-nums mt-0.5 text-emerald-400">
+              <div className="text-lg font-bold tabular-nums mt-0.5 text-emerald-500">
                 {formatCompactRupiah(currentBalance, true)}
               </div>
             </div>
 
-            <div className="rounded-box bg-base-100/60 px-2.5 py-2 border border-base-content/5">
+            <div className="rounded-box px-2.5 py-2 bg-base-200/50 border border-base-content/5">
               <div className="text-[10px] uppercase tracking-wider opacity-60">
                 Projected End
               </div>
               <div
-                className={`text-xs font-semibold tabular-nums mt-0.5 ${
-                  projectedEndBalance < 0 ? "text-rose-400" : "text-indigo-400"
-                }`}
+                className={`text-lg font-bold tabular-nums mt-0.5 ${projectedEndBalance < 0 ? "text-rose-500" : "text-indigo-500"
+                  }`}
               >
                 {formatCompactRupiah(projectedEndBalance, true)}
               </div>
@@ -360,8 +366,17 @@ export default function Project({
         </div>
       </div>
 
-      <div className="flex-2 p-4 h-56 min-w-[300px]">
-        <canvas ref={canvasRef} />
+      <div className="flex-2 p-4 h-56 min-w-[300px] flex items-center justify-center relative">
+        {hasData ? (
+          <canvas ref={canvasRef} />
+        ) : (
+          <div className="text-center space-y-2 opacity-50">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-8 h-8 mx-auto">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
+            </svg>
+            <p className="text-xs font-medium">No transactions yet</p>
+          </div>
+        )}
       </div>
     </div>
   );

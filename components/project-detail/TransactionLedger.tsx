@@ -1,10 +1,9 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import {
   formatCompactRupiah,
   formatRupiah,
-  type AttachmentMeta,
   type TransactionItem,
   type TransactionStatus,
 } from "@/lib/projectCashflow";
@@ -18,28 +17,71 @@ type TransactionLedgerProps = {
   onDelete: (id: string) => void;
 };
 
-function AttachmentIcon({ attachment }: { attachment: AttachmentMeta }) {
+function AttachmentButton({ transactionId }: { transactionId: string }) {
+  const [isDownloading, setIsDownloading] = useState(false);
+
+  const downloadFile = async () => {
+    setIsDownloading(true);
+    try {
+      const token = localStorage.getItem("dyva_token");
+      const apiUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080/api/v1";
+      
+      const response = await fetch(`${apiUrl}/transaction/${transactionId}/file`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      if (!response.ok) throw new Error("Failed to download file");
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      
+      // Create a temporary link to trigger the download
+      const a = document.createElement("a");
+      a.href = url;
+      // Try to extract filename from headers if available, otherwise use a generic name
+      a.download = `attachment-${transactionId}.pdf`; 
+      document.body.appendChild(a);
+      a.click();
+      
+      // Cleanup
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error("Download failed", error);
+      alert("Failed to download the file.");
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
   return (
-    <div className="tooltip tooltip-left" data-tip={attachment.name}>
-      <a
-        href={attachment.url}
-        download={attachment.name}
-        aria-label={`Download ${attachment.name}`}
+    <div className="tooltip tooltip-left" data-tip="Download Attachment">
+      <button
+        type="button"
+        onClick={downloadFile}
+        disabled={isDownloading}
+        aria-label="Download Attachment"
         className="btn btn-ghost btn-xs btn-square text-primary hover:bg-primary/15"
       >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="w-4 h-4"
-        >
-          <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" />
-        </svg>
-      </a>
+        {isDownloading ? (
+          <span className="loading loading-spinner loading-xs"></span>
+        ) : (
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="w-4 h-4"
+          >
+            <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" />
+          </svg>
+        )}
+      </button>
     </div>
   );
 }
@@ -53,7 +95,7 @@ export function TransactionLedger({
   onDelete,
 }: TransactionLedgerProps) {
   return (
-    <div className="card card-border bg-base-200/80 lg:col-span-8 w-full min-w-0">
+    <div className="card bg-base-100 border border-base-content/10 shadow-lg shadow-base-content/5 lg:col-span-8 w-full min-w-0">
       <div className="card-body p-3.5 sm:p-6 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="space-y-0.5">
@@ -148,7 +190,7 @@ export function TransactionLedger({
                 <div className="flex items-center justify-between gap-2 pt-1">
                   <div className="min-w-0 text-xs">
                     {tx.attachment ? (
-                      <AttachmentIcon attachment={tx.attachment} />
+                      <AttachmentButton transactionId={tx.id} />
                     ) : (
                       <span className="opacity-40">No file</span>
                     )}
@@ -257,7 +299,7 @@ export function TransactionLedger({
                     </td>
                     <td className="text-center whitespace-nowrap">
                       {tx.attachment ? (
-                        <AttachmentIcon attachment={tx.attachment} />
+                        <AttachmentButton transactionId={tx.id} />
                       ) : (
                         <span className="opacity-40 text-xs">—</span>
                       )}

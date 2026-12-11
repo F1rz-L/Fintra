@@ -1,0 +1,39 @@
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080/api/v1";
+
+export async function apiRequest<T>(
+  endpoint: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const token = typeof window !== "undefined" ? localStorage.getItem("dyva_token") : null;
+
+  const headers = new Headers(options.headers);
+  headers.set("Content-Type", "application/json");
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    ...options,
+    headers,
+  });
+
+  // If token is invalid/expired, clear it and redirect
+  if (response.status === 401) {
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("dyva_token");
+      localStorage.removeItem("dyva_user");
+      
+      // Force a hard redirect to clear any stale React state
+      window.location.href = "/login"; 
+    }
+    throw new Error("Unauthorized");
+  }
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => null);
+    throw new Error(errorData?.message || "An error occurred");
+  }
+
+  if (response.status === 204) return {} as T;
+  return response.json();
+}
