@@ -6,6 +6,8 @@ import {
   type TransactionKind,
   type TransactionStatus,
 } from "@/lib/projectCashflow";
+import type { ExtractedLine, ExtractionMode } from "./ExtractionModal";
+import { useToast } from "@/components/ToastProvider";
 
 export type TransactionDraft = {
   date: string;
@@ -21,7 +23,8 @@ const DEFAULT_DATE = new Date().toISOString().split("T")[0];
 
 type TransactionFormProps = {
   editingTx: TransactionItem | null;
-  extractedLines?: { description: string; amount: number; date?: string }[];
+  /** A batch of AI-extracted rows; `id` makes replays idempotent. */
+  extractedBatch?: { id: string; lines: ExtractedLine[]; mode: ExtractionMode } | null;
   onSubmit: (drafts: TransactionDraft[]) => void;
   onCancelEdit: () => void;
   onOpenExtraction: (mode: "budget" | "expense") => void;
@@ -30,7 +33,7 @@ type TransactionFormProps = {
 
 export function TransactionForm({
   editingTx,
-  extractedLines,
+  extractedBatch,
   onSubmit,
   onCancelEdit,
   onOpenExtraction,
@@ -46,22 +49,31 @@ export function TransactionForm({
 
   const [drafts, setDrafts] = useState<TransactionDraft[]>([]);
   const [editingDraftIndex, setEditingDraftIndex] = useState<number | null>(null);
+
+  const { showToast } = useToast();
   
   const docInputRef = useRef<HTMLInputElement>(null);
 
+  // Remembers which batch was already merged. The desktop form and the mobile
+  // sheet are both mounted, so consumption must be idempotent rather than
+  // "first one wins" — otherwise one copy would silently lose the rows.
+  const appliedBatchId = useRef<string | null>(null);
+
   useEffect(() => {
-    if (extractedLines && extractedLines.length > 0) {
-      const newDrafts: TransactionDraft[] = extractedLines.map((line) => ({
-        date: line.date || DEFAULT_DATE,
-        title: line.description,
-        kind: "outflow",
-        status: "planned",
-        amount: line.amount,
-        isTermin: false,
-      }));
-      setDrafts((prev) => [...prev, ...newDrafts]);
-    }
-  }, [extractedLines]);
+    if (!extractedBatch || extractedBatch.id === appliedBatchId.current) return;
+    appliedBatchId.current = extractedBatch.id;
+
+    const newDrafts: TransactionDraft[] = extractedBatch.lines.map((line) => ({
+      date: line.date || DEFAULT_DATE,
+      title: line.description,
+      kind: "outflow",
+      // Expenses are already-spent money; budgets are still plans.
+      status: extractedBatch.mode === "expense" ? "realized" : "planned",
+      amount: line.amount,
+      isTermin: false,
+    }));
+    setDrafts((prev) => [...prev, ...newDrafts]);
+  }, [extractedBatch]);
 
   const resetForm = () => {
     setDate(DEFAULT_DATE);
@@ -99,7 +111,7 @@ export function TransactionForm({
     const selected = e.target.files?.[0];
     if (selected) {
       if (selected.size > 10000000) {
-        alert("File exceeds 10 MB limit.");
+        showToast("Berkas melebihi batas 10 MB.");
         e.target.value = "";
         return;
       }
@@ -207,24 +219,24 @@ export function TransactionForm({
     >
       <div className="p-3.5 sm:p-5 border-b border-base-content/5 flex items-center justify-between shrink-0 form-header bg-base-200/50 rounded-t-box">
         <h2 className="card-title text-sm sm:text-base">
-          {editingTx ? "Edit Transaction" : drafts.length > 0 ? `Pending (${drafts.length})` : "New Transaction"}
+          {editingTx ? "Ubah Transaksi" : drafts.length > 0 ? `Menunggu (${drafts.length})` : "Transaksi Baru"}
         </h2>
         {editingTx && (
-          <button type="button" className="btn btn-xs btn-ghost" onClick={onCancelEdit}>Cancel</button>
+          <button type="button" className="btn btn-xs btn-ghost" onClick={onCancelEdit}>Batal</button>
         )}
       </div>
 
       <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-4">
 
         {!editingTx && (
-          <div className="rounded-box border border-dashed border-primary/40 bg-primary/5 p-3 text-center shrink-0">
-            <p className="text-xs font-medium opacity-80 mb-2">AI Document Extraction</p>
+          <div className="border-y border-base-content/10 py-3 shrink-0">
+            <p className="text-xs font-medium text-base-content/70 mb-2">Ekstraksi Dokumen AI</p>
             <div className="flex gap-2">
               <button type="button" className="btn btn-sm btn-outline btn-primary flex-1" onClick={() => onOpenExtraction("budget")}>
-                Extract Budget
+                Ekstrak Anggaran
               </button>
               <button type="button" className="btn btn-sm btn-outline btn-primary flex-1" onClick={() => onOpenExtraction("expense")}>
-                Extract Expense
+                Ekstrak Pengeluaran
               </button>
             </div>
           </div>
@@ -252,12 +264,12 @@ export function TransactionForm({
                 </div>
                 <button 
                   type="button" 
-                  className="btn btn-sm btn-ghost btn-circle text-error shrink-0 opacity-100" 
+                  className="btn btn-sm btn-circle btn-error shrink-0"
                   onClick={(e) => {
                     e.stopPropagation(); 
                     handleRemoveDraft(i);
                   }}
-                  title="Remove from queue"
+                  title="Hapus dari antrean"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-5 h-5">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -268,79 +280,79 @@ export function TransactionForm({
           </div>
         )}
 
-        <div className="divider my-0 text-[10px] opacity-50">
-          {drafts.length > 0 ? (editingDraftIndex !== null ? "EDITING QUEUED ITEM" : "OR ADD MANUALLY") : ""}
+        <div className="divider my-0 text-[10px] text-base-content/60">
+          {drafts.length > 0 ? (editingDraftIndex !== null ? "MENGUBAH ITEM ANTREAN" : "ATAU TAMBAH MANUAL") : ""}
         </div>
 
-        <div className="form-control min-w-0">
-          <span className="label-text text-xs mb-1.5">Type</span>
+        <div className="flex flex-col min-w-0">
+          <span className="text-xs font-medium opacity-70 mb-1.5">Jenis</span>
           <div className="grid grid-cols-2 gap-1 p-1 rounded-full bg-base-200/50 border border-base-content/10">
             <button
               type="button"
               onClick={() => handleKindChange("inflow")}
               className={`btn btn-xs sm:btn-sm rounded-full transition-all font-semibold ${kind === "inflow" ? "border-0 bg-emerald-500 text-white shadow-md ring-2 ring-emerald-400/50" : "border border-emerald-500/40 bg-transparent text-emerald-600 hover:bg-emerald-500/10"}`}
             >
-              Inflow (+)
+              Masuk (+)
             </button>
             <button
               type="button"
               onClick={() => handleKindChange("outflow")}
               className={`btn btn-xs sm:btn-sm rounded-full transition-all font-semibold ${kind === "outflow" ? "border-0 bg-rose-500 text-white shadow-md ring-2 ring-rose-400/50" : "border border-rose-500/40 bg-transparent text-rose-600 hover:bg-rose-500/10"}`}
             >
-              Outflow (-)
+              Keluar (-)
             </button>
           </div>
         </div>
 
-        <div className="form-control min-w-0">
-          <span className="label-text text-xs mb-1.5">Stage</span>
+        <div className="flex flex-col min-w-0">
+          <span className="text-xs font-medium opacity-70 mb-1.5">Tahap</span>
           <div className="grid grid-cols-2 gap-1 p-1 rounded-full bg-base-200/50 border border-base-content/10">
             <button
               type="button"
               onClick={() => setStatus("realized")}
               className={`btn btn-xs sm:btn-sm rounded-full transition-all font-semibold ${status === "realized" ? "border-0 bg-emerald-500 text-white shadow-md ring-2 ring-emerald-400/50" : "border border-emerald-500/40 bg-transparent text-emerald-600 hover:bg-emerald-500/10"}`}
             >
-              Realized
+              Realisasi
             </button>
             <button
               type="button"
               onClick={() => setStatus("planned")}
-              className={`btn btn-xs sm:btn-sm rounded-full transition-all font-semibold ${status === "planned" ? "border-0 bg-indigo-500 text-white shadow-md ring-2 ring-indigo-400/50 border-dashed" : "border border-dashed border-indigo-400/50 bg-transparent text-indigo-600 hover:bg-indigo-500/10"}`}
+              className={`btn btn-xs sm:btn-sm rounded-full transition-all font-semibold ${status === "planned" ? "border-0 bg-fuchsia-600 text-white shadow-md ring-2 ring-fuchsia-500/50 border-dashed" : "border border-dashed border-fuchsia-500/50 bg-transparent text-fuchsia-700 hover:bg-fuchsia-600/10"}`}
             >
-              Planned
+              Rencana
             </button>
           </div>
         </div>
 
-        <label className="form-control min-w-0">
-          <span className="label-text text-xs mb-1">Date</span>
-          <input type="date" className="input input-bordered input-sm w-full" value={date} onChange={(e) => setDate(e.target.value)} required={drafts.length === 0} />
+        <label className="flex flex-col min-w-0">
+          <span className="text-xs font-medium opacity-70 mb-1">Tanggal</span>
+          <input type="date" className="input input-sm w-full" value={date} onChange={(e) => setDate(e.target.value)} required={drafts.length === 0} />
         </label>
 
-        <label className="form-control min-w-0">
-          <span className="label-text text-xs mb-1">Description / Item</span>
-          <input type="text" placeholder="e.g. Termin 2 Cair" className="input input-bordered input-sm w-full" value={title} onChange={(e) => setTitle(e.target.value)} required={drafts.length === 0} />
+        <label className="flex flex-col min-w-0">
+          <span className="text-xs font-medium opacity-70 mb-1">Deskripsi / Item</span>
+          <input type="text" placeholder="mis. Termin 2 Cair" className="input input-sm w-full" value={title} onChange={(e) => setTitle(e.target.value)} required={drafts.length === 0} />
         </label>
 
-        <label className="form-control min-w-0">
-          <span className="label-text text-xs mb-1">Amount (IDR)</span>
-          <input type="text" inputMode="numeric" placeholder="15000000" className="input input-bordered input-sm w-full tabular-nums" value={amountInput} onChange={(e) => setAmountInput(e.target.value.replace(/[^0-9]/g, ""))} required={drafts.length === 0} />
+        <label className="flex flex-col min-w-0">
+          <span className="text-xs font-medium opacity-70 mb-1">Jumlah (IDR)</span>
+          <input type="text" inputMode="numeric" placeholder="15000000" className="input input-sm w-full tabular-nums" value={amountInput} onChange={(e) => setAmountInput(e.target.value.replace(/[^0-9]/g, ""))} required={drafts.length === 0} />
         </label>
 
         {kind === "inflow" && (
-          <label className="label cursor-pointer justify-start gap-2 pt-1">
+          <label className="flex cursor-pointer items-center justify-start gap-2 pt-1">
             <input type="checkbox" className="checkbox checkbox-xs checkbox-warning" checked={isTermin} onChange={(e) => setIsTermin(e.target.checked)} />
-            <span className="label-text text-xs">Mark as Termin inflow</span>
+            <span className="text-xs">Tandai sebagai termin masuk</span>
           </label>
         )}
 
-        <label className="form-control min-w-0">
-          <span className="label-text text-xs mb-1">Proof / Invoice File (max 10 MB)</span>
-          <input type="file" className="file-input file-input-bordered file-input-sm w-full" onChange={handleFileChange} />
+        <label className="flex flex-col min-w-0">
+          <span className="text-xs font-medium opacity-70 mb-1">Berkas Bukti / Invoice (maks 10 MB)</span>
+          <input type="file" className="file-input file-input-sm w-full" onChange={handleFileChange} />
           {file && (
             <div className="flex items-center justify-between gap-2 mt-1">
-              <span className="text-[11px] opacity-75 truncate">Attached: {file.name}</span>
-              <button type="button" className="btn btn-ghost btn-xs text-error px-1 shrink-0" onClick={() => setFile(undefined)}>Remove</button>
+              <span className="text-[11px] opacity-75 truncate">Terlampir: {file.name}</span>
+              <button type="button" className="btn btn-xs btn-error shrink-0" onClick={() => setFile(undefined)}>Hapus</button>
             </div>
           )}
         </label>
@@ -349,15 +361,15 @@ export function TransactionForm({
       <div className="p-3.5 sm:p-5 border-t border-base-content/5 shrink-0 bg-base-200/50 rounded-b-box flex flex-col gap-2">
         {!editingTx && (
           <button type="button" onClick={handleAddToQueue} className="btn btn-outline btn-sm w-full">
-            {editingDraftIndex !== null ? "Update Queue Item" : "Add to Queue"}
+            {editingDraftIndex !== null ? "Perbarui Item Antrean" : "Tambah ke Antrean"}
           </button>
         )}
         <button type="submit" className="btn btn-primary btn-sm w-full font-semibold shadow-md">
           {editingTx 
-            ? "Save Changes" 
+            ? "Simpan Perubahan" 
             : drafts.length > 0 || title 
-              ? `Save All (${drafts.length + (editingDraftIndex === null && title ? 1 : 0)})` 
-              : "Add Transaction"}
+              ? `Simpan Semua (${drafts.length + (editingDraftIndex === null && title ? 1 : 0)})` 
+              : "Tambah Transaksi"}
         </button>
       </div>
     </form>

@@ -36,7 +36,7 @@ export default function ClickableProjectCard({
     <div className="relative rounded-box transition-transform active:scale-[0.99] touch-manipulation">
       <Link
         href={href}
-        aria-label={`Open ${name}`}
+        aria-label={`Buka ${name}`}
         className="block w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-box"
       >
         <div className="pointer-events-none">

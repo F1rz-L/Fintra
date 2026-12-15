@@ -35,7 +35,7 @@ export function ProjectFormModal({
 
   if (!open) return null;
 
-  const nameError = !name.trim() ? "Project name is required." : null;
+  const nameError = !name.trim() ? "Nama proyek wajib diisi." : null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,20 +51,20 @@ export function ProjectFormModal({
     <div className="modal modal-open" role="dialog" aria-modal="true">
       <div className="modal-box max-w-lg">
         <h3 className="font-bold text-lg">
-          {mode === "create" ? "Add Project" : "Edit Project"}
+          {mode === "create" ? "Tambah Proyek" : "Ubah Proyek"}
         </h3>
 
         <form onSubmit={handleSubmit} className="space-y-3 mt-3">
-          <label className="form-control w-full">
-            <span className="label-text text-xs mb-1">Project name</span>
+          <label className="flex flex-col w-full">
+            <span className="text-xs font-medium opacity-70 mb-1">Nama proyek</span>
             <input
               type="text"
-              className={`input input-bordered input-sm w-full ${
+              className={`input input-sm w-full ${
                 touched && nameError ? "input-error" : ""
               }`}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Kunjungan KDM ke ITS"
+              placeholder="mis. Kunjungan KDM ke ITS"
               autoFocus
             />
             {touched && nameError && (
@@ -72,28 +72,28 @@ export function ProjectFormModal({
             )}
           </label>
 
-          <label className="form-control w-full">
-            <span className="label-text text-xs mb-1">Description (optional)</span>
+          <label className="flex flex-col w-full">
+            <span className="text-xs font-medium opacity-70 mb-1">Deskripsi (opsional)</span>
             <textarea
-              className="textarea textarea-bordered textarea-sm w-full"
+              className="textarea textarea-sm w-full"
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Short note about this project"
+              placeholder="Catatan singkat tentang proyek ini"
             />
           </label>
 
           <div className="modal-action">
             <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel}>
-              Cancel
+              Batal
             </button>
             <button type="submit" className="btn btn-primary btn-sm">
-              {mode === "create" ? "Create Project" : "Save Changes"}
+              {mode === "create" ? "Buat Proyek" : "Simpan Perubahan"}
             </button>
           </div>
         </form>
       </div>
-      <button type="button" className="modal-backdrop" aria-label="Close" onClick={onCancel} />
+      <button type="button" className="modal-backdrop" aria-label="Tutup" onClick={onCancel} />
     </div>
   );
 }

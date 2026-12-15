@@ -20,7 +20,7 @@ export default function RegisterPage() {
     try {
       await register(name, email, password);
     } catch (err: any) {
-      setError(err.message || "Failed to create account");
+      setError(err.message || "Gagal membuat akun");
     } finally {
       setIsLoading(false);
     }
@@ -39,7 +39,7 @@ export default function RegisterPage() {
           </div>
           <h1 className="text-4xl font-bold text-white tracking-tight">Dyva Financial</h1>
           <p className="text-zinc-400 text-lg">
-            Internal project cashflow tracker. Authorized personnel only.
+            Pelacak arus kas proyek internal. Hanya untuk personel berwenang.
           </p>
         </div>
       </div>
@@ -47,8 +47,8 @@ export default function RegisterPage() {
       <div className="w-full lg:w-1/2 flex items-center justify-center p-6 sm:p-12">
         <div className="w-full max-w-md space-y-8">
           <div className="text-center lg:text-left space-y-2">
-            <h2 className="text-3xl font-bold tracking-tight">Register</h2>
-            <p className="text-sm text-base-content/60">Create a new employee account.</p>
+            <h2 className="text-3xl font-bold tracking-tight">Daftar</h2>
+            <p className="text-sm text-base-content/60">Buat akun karyawan baru.</p>
           </div>
 
           {error && (
@@ -59,7 +59,7 @@ export default function RegisterPage() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <label className="form-control w-full">
-              <span className="label-text font-medium mb-1.5">Full Name</span>
+              <span className="label-text font-medium mb-1.5">Nama lengkap</span>
               <input
                 type="text"
                 className="input input-bordered w-full focus:input-primary transition-colors bg-base-200/50"
@@ -70,7 +70,7 @@ export default function RegisterPage() {
             </label>
 
             <label className="form-control w-full">
-              <span className="label-text font-medium mb-1.5">Email address</span>
+              <span className="label-text font-medium mb-1.5">Alamat email</span>
               <input
                 type="email"
                 className="input input-bordered w-full focus:input-primary transition-colors bg-base-200/50"
@@ -81,7 +81,7 @@ export default function RegisterPage() {
             </label>
 
             <label className="form-control w-full">
-              <span className="label-text font-medium mb-1.5">Password</span>
+              <span className="label-text font-medium mb-1.5">Kata sandi</span>
               <input
                 type="password"
                 className="input input-bordered w-full focus:input-primary transition-colors bg-base-200/50"
@@ -97,14 +97,14 @@ export default function RegisterPage() {
               className={`btn btn-primary w-full h-12 text-base mt-2 ${isLoading ? "loading" : ""}`}
               disabled={isLoading}
             >
-              {isLoading ? "Registering..." : "Register"}
+              {isLoading ? "Mendaftarkan..." : "Daftar"}
             </button>
           </form>
 
           <div className="text-center text-sm text-base-content/60">
-            Already have an account?{" "}
+            Sudah punya akun?{" "}
             <Link href="/login" className="link link-primary font-semibold no-underline hover:underline">
-              Sign in
+              Masuk
             </Link>
           </div>
         </div>

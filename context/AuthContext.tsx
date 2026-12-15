@@ -48,7 +48,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const jwt = data.accessToken; 
     
     if (!jwt) {
-      throw new Error("No token returned from server");
+      throw new Error("Server tidak mengembalikan token");
     }
 
     localStorage.setItem("dyva_token", jwt);
@@ -67,7 +67,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const jwt = data.accessToken;
 
     if (!jwt) {
-      throw new Error("No token returned from server");
+      throw new Error("Server tidak mengembalikan token");
     }
 
     localStorage.setItem("dyva_token", jwt);

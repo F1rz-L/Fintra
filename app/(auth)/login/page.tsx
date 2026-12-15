@@ -19,7 +19,7 @@ export default function LoginPage() {
     try {
       await login(email, password);
     } catch (err: any) {
-      setError(err.message || "Invalid email or password");
+      setError(err.message || "Email atau kata sandi tidak valid");
     } finally {
       setIsLoading(false);
     }
@@ -38,7 +38,7 @@ export default function LoginPage() {
           </div>
           <h1 className="text-4xl font-bold text-white tracking-tight">Dyva Financial</h1>
           <p className="text-zinc-400 text-lg">
-            Internal project cashflow tracker. Authorized personnel only.
+            Pelacak arus kas proyek internal. Hanya untuk personel berwenang.
           </p>
         </div>
       </div>
@@ -46,8 +46,8 @@ export default function LoginPage() {
       <div className="w-full lg:w-1/2 flex items-center justify-center p-6 sm:p-12">
         <div className="w-full max-w-md space-y-8">
           <div className="text-center lg:text-left space-y-2">
-            <h2 className="text-3xl font-bold tracking-tight">Sign in</h2>
-            <p className="text-sm text-base-content/60">Access your company account.</p>
+            <h2 className="text-3xl font-bold tracking-tight">Masuk</h2>
+            <p className="text-sm text-base-content/60">Akses akun perusahaan Anda.</p>
           </div>
 
           {error && (
@@ -58,7 +58,7 @@ export default function LoginPage() {
 
           <form onSubmit={handleSubmit} className="space-y-5">
             <label className="form-control w-full">
-              <span className="label-text font-medium mb-1.5">Email address</span>
+              <span className="label-text font-medium mb-1.5">Alamat email</span>
               <input
                 type="email"
                 className="input input-bordered w-full focus:input-primary transition-colors bg-base-200/50"
@@ -69,7 +69,7 @@ export default function LoginPage() {
             </label>
 
             <label className="form-control w-full">
-              <span className="label-text font-medium mb-1.5">Password</span>
+              <span className="label-text font-medium mb-1.5">Kata sandi</span>
               <input
                 type="password"
                 className="input input-bordered w-full focus:input-primary transition-colors bg-base-200/50"
@@ -84,14 +84,14 @@ export default function LoginPage() {
               className={`btn btn-primary w-full h-12 text-base mt-2 ${isLoading ? "loading" : ""}`}
               disabled={isLoading}
             >
-              {isLoading ? "Signing in..." : "Sign in"}
+              {isLoading ? "Sedang masuk..." : "Masuk"}
             </button>
           </form>
 
           <div className="text-center text-sm text-base-content/60">
-            Don't have an account?{" "}
+            Belum punya akun?{" "}
             <Link href="/register" className="link link-primary font-semibold no-underline hover:underline">
-              Register
+              Daftar
             </Link>
           </div>
         </div>

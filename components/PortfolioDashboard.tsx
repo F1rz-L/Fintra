@@ -13,15 +13,22 @@ import {
   Filler,
   type ChartData,
   type ChartOptions,
-  type Plugin,
 } from "chart.js";
 import {
+  buildChartSeries,
   formatCompactRupiah,
   formatRupiah,
   fromSoftCurve,
+  toLocalIsoDate,
   toSoftCurve,
   type BalancePoint,
+  type TransactionItem,
 } from "@/lib/projectCashflow";
+import {
+  createDivergenceMarkerPlugin,
+  createTodayMarkerPlugin,
+} from "@/lib/chartTodayMarker";
+import { STATUS_PALETTE } from "@/lib/statusPalette";
 
 Chart.register(
   LineController,
@@ -34,9 +41,31 @@ Chart.register(
   Filler
 );
 
+/**
+ * "12 Nov" plus how many whole days late, e.g. "12 Nov (3 hari lewat)".
+ *
+ * Both dates are plain YYYY-MM-DD calendar dates, so they are converted to UTC
+ * midnights before differencing. Parsing locally instead would make the result
+ * depend on whether daylight saving happens to shift one of them.
+ */
+function formatOverdueDate(iso: string, todayIso: string): string {
+  const label = new Date(`${iso}T00:00:00`).toLocaleDateString("id-ID", {
+    day: "numeric",
+    month: "short",
+  });
+  const then = Date.parse(`${iso}T00:00:00Z`);
+  const now = Date.parse(`${todayIso}T00:00:00Z`);
+  if (!Number.isFinite(then) || !Number.isFinite(now)) return label;
+  const days = Math.round((now - then) / 86_400_000);
+  if (days <= 0) return label;
+  return `${label} · ${days} hari lewat`;
+}
+
 export interface PortfolioProjectSummary {
   slug: string;
   name: string;
+  /** Opening cash for the project, needed to recover its net realized flow. */
+  startingBalance?: number;
   realizedSeries: BalancePoint[];
   plannedSeries: BalancePoint[];
 }
@@ -47,11 +76,31 @@ type PortfolioDashboardProps = {
     realizedSeries: BalancePoint[];
     plannedSeries: BalancePoint[];
   };
+  /**
+   * Planned rows whose date has already passed, flattened from every project
+   * and sorted oldest-first. Empty means nothing is overdue, and the alert is
+   * not rendered at all.
+   */
+  overduePlans: OverduePlan[];
 };
+
+/**
+ * A planned transaction whose date has already passed, flattened out of its
+ * project so the alert can name the project and still sort across all of them.
+ */
+export interface OverduePlan {
+  projectId: string;
+  projectName: string;
+  title: string;
+  date: string;
+  amount: number;
+  kind: TransactionItem["kind"];
+}
 
 export function PortfolioDashboard({
   projects,
   aggregate,
+  overduePlans,
 }: PortfolioDashboardProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const chartRef = useRef<Chart<"line", (number | null)[], string> | null>(
@@ -61,8 +110,6 @@ export function PortfolioDashboard({
   const totals = useMemo(() => {
     let current = 0;
     let projected = 0;
-    let realizedTxnCount = 0;
-    let plannedTxnCount = 0;
 
     for (const p of projects) {
       const lastRealized =
@@ -72,114 +119,84 @@ export function PortfolioDashboard({
 
       current += lastRealized;
       projected += lastPlanned;
-      realizedTxnCount += p.realizedSeries.length;
-      plannedTxnCount += p.plannedSeries.length;
     }
 
-    // Net realized flow = last aggregated realized balance - first one.
-    // (Equivalent to summing signed deltas across realized transactions.)
-    const firstRealized = aggregate.realizedSeries[0]?.balance ?? 0;
-    const lastRealized =
-      aggregate.realizedSeries[aggregate.realizedSeries.length - 1]?.balance ??
-      firstRealized;
-    const netRealizedFlow = lastRealized - firstRealized;
+    // Net realized flow = closing balance minus opening balance, per project.
+    // Differencing the first and last aggregate balances skews badly now that
+    // the aggregate spans the union of every project's dates, where projects
+    // that have not started yet are legitimately carried forward at zero.
+    const netRealizedFlow = projects.reduce((sum, p) => {
+      const series = p.realizedSeries;
+      if (series.length === 0) return sum;
+      const closing = series[series.length - 1].balance;
+      return sum + (closing - (p.startingBalance ?? 0));
+    }, 0);
 
     return {
       current,
       projected,
       total: projects.length,
-      realizedTxnCount,
-      plannedTxnCount,
       netRealizedFlow,
     };
-  }, [projects, aggregate]);
+  }, [projects]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
     const { realizedSeries, plannedSeries } = aggregate;
-    const labels = [
-      ...realizedSeries.map((d) => d.date),
-      ...plannedSeries.map((d) => d.date),
-    ];
-    const splitIndex = realizedSeries.length;
+    const series = buildChartSeries(realizedSeries, plannedSeries, 0);
+    const labels = series.labels;
 
-    const realizedScaled: (number | null)[] = [
-      ...realizedSeries.map((d) => toSoftCurve(d.balance)),
-      ...plannedSeries.map(() => null),
-    ];
-    const plannedScaled: (number | null)[] = [
-      ...realizedSeries.map(() => null),
-      ...plannedSeries.map((d) => toSoftCurve(d.balance)),
-    ];
+    const realizedScaled: (number | null)[] = series.realized.map((v) =>
+      v === null ? null : toSoftCurve(v)
+    );
+    const plannedScaled: (number | null)[] = series.projected.map((v) =>
+      v === null ? null : toSoftCurve(v)
+    );
 
     const zeroScaled = toSoftCurve(0);
 
-    const dividerPlugin: Plugin<"line"> = {
-      id: "portfolioStageDivider",
-      beforeDatasetsDraw(chart) {
-        const { ctx, chartArea, scales } = chart;
-        if (!chartArea || !scales.x || !scales.y) return;
+    const dividerPlugin = createTodayMarkerPlugin({
+      todayIndex: series.todayIndex,
+      id: "portfolioTodayMarker",
+    });
 
-        ctx.save();
-
-        if (splitIndex > 0 && splitIndex < labels.length) {
-          const prevX = scales.x.getPixelForValue(splitIndex - 1);
-          const nextX = scales.x.getPixelForValue(splitIndex);
-          const dividerX = (prevX + nextX) / 2;
-
-          ctx.beginPath();
-          ctx.setLineDash([4, 4]);
-          ctx.lineWidth = 1;
-          ctx.strokeStyle = "rgba(148, 163, 184, 0.3)";
-          ctx.moveTo(dividerX, chartArea.top);
-          ctx.lineTo(dividerX, chartArea.bottom);
-          ctx.stroke();
-
-          ctx.setLineDash([]);
-          ctx.font = "10px system-ui, -apple-system, sans-serif";
-          ctx.fillStyle = "rgba(148, 163, 184, 0.75)";
-          ctx.textAlign = "right";
-          ctx.fillText("REALIZED", dividerX - 6, chartArea.top + 10);
-          ctx.textAlign = "left";
-          ctx.fillText("PLANNED", dividerX + 6, chartArea.top + 10);
-        }
-
-        ctx.restore();
-      },
-    };
+    const divergenceMarkerPlugin = createDivergenceMarkerPlugin({
+      index: series.divergenceIndex,
+      id: "portfolioDivergenceMarker",
+    });
 
     const data: ChartData<"line", (number | null)[], string> = {
       labels,
       datasets: [
         {
-          label: "Portfolio Realized",
+          label: "Kas Saat Ini",
           data: realizedScaled,
           tension: 0.25,
           borderWidth: 2,
           pointRadius: 0,
           pointHoverRadius: 4,
-          borderColor: "rgb(16, 185, 129)",
+          borderColor: STATUS_PALETTE.realized.line,
           fill: {
             target: { value: zeroScaled },
-            above: "rgba(16, 185, 129, 0.1)",
-            below: "rgba(244, 63, 94, 0.14)",
+            above: STATUS_PALETTE.realized.fillAbove,
+            below: STATUS_PALETTE.realized.fillBelow,
           },
         },
         {
-          label: "Portfolio Planned",
+          label: "Proyeksi Kas",
           data: plannedScaled,
           tension: 0.25,
           borderWidth: 2,
           borderDash: [5, 4],
           pointRadius: 0,
           pointHoverRadius: 4,
-          borderColor: "rgb(99, 102, 241)",
+          borderColor: STATUS_PALETTE.planned.line,
           fill: {
             target: { value: zeroScaled },
-            above: "rgba(99, 102, 241, 0.1)",
-            below: "rgba(244, 63, 94, 0.1)",
+            above: STATUS_PALETTE.planned.fillAbove,
+            below: STATUS_PALETTE.planned.fillBelow,
           },
         },
       ],
@@ -248,7 +265,7 @@ export function PortfolioDashboard({
       type: "line",
       data,
       options,
-      plugins: [dividerPlugin],
+      plugins: [dividerPlugin, divergenceMarkerPlugin],
     });
 
     return () => {
@@ -262,55 +279,110 @@ export function PortfolioDashboard({
   const hasData =
     aggregate.realizedSeries.length > 0 || aggregate.plannedSeries.length > 0;
 
+  const overdueCount = overduePlans.length;
+  // Not overdue: rows marked as done early, and rows at/after today. The alert
+  // describes work whose date has passed while its stage is still "rencana".
+  const overdueTotal = overduePlans.reduce((sum, p) => sum + p.amount, 0);
+  const overdueOldest = overduePlans[0];
+  // Same local-calendar "today" the overdue filter used, so the day count in
+  // the alert cannot disagree with the list that triggered it.
+  const todayIso = toLocalIsoDate();
+
   return (
-    <section className="card card-border bg-base-100w-full">
+    <section className="card bg-base-100 w-full min-w-0">
       <div className="card-body p-3.5 sm:p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="card-title text-sm sm:text-base">
-            Portfolio Overview
+            Ringkasan Portofolio
           </h2>
           <span className="badge badge-ghost badge-xs sm:badge-sm">
-            {totals.total} project{totals.total === 1 ? "" : "s"}
+            {totals.total} proyek
           </span>
         </div>
 
-        {/* KPI inner cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
-          <div className="stat bg-base-200 rounded-box px-3.5 py-2.5 border border-base-content/10 min-w-0">
-            <div className="stat-title text-[11px] sm:text-xs truncate">
-              Total Realized Cash
+        {/* Overdue alert. Only rendered when there is a planned row whose date
+            is earlier than today: a plan left unrealized past its date is the
+            one state here that needs a decision. */}
+        {overdueCount > 0 && overdueOldest && (
+          <div role="alert" className="alert alert-warning alert-soft alert-vertical sm:alert-horizontal">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              fill="none"
+              viewBox="0 0 24 24"
+              className="w-5 h-5 shrink-0"
+              strokeWidth="1.5"
+              stroke="currentColor"
+              aria-hidden="true"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"
+              />
+            </svg>
+            <div className="min-w-0">
+              <h3 className="font-semibold text-sm">
+                {overdueCount} rencana sudah lewat tanggal
+              </h3>
+              <p className="text-xs sm:text-sm text-base-content/80 mt-0.5 tabular-nums">
+                Total nominal {formatRupiah(overdueTotal)} belum direalisasikan
+              </p>
+              <p className="text-xs mt-0.5 text-base-content/70 break-words">
+                Rencana tertua:{" "}
+                <span className="font-medium text-base-content">{overdueOldest.title}</span>
+                {" · "}
+                {overdueOldest.projectName}
+                {" · "}
+                {formatOverdueDate(overdueOldest.date, todayIso)}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/*
+          Flat KPI blocks, not nested cards. The outer card is the single
+          surface: the previous markup put three bordered, filled `.stat`
+          panels inside it, so every figure sat in a box inside a box.
+          Dividers carry the grouping instead — the border belongs to the
+          group, not to each figure. The value text is deliberately larger than
+          the label so the number is what the eye lands on first.
+        */}
+        <div className="grid grid-cols-2 lg:grid-cols-3">
+          <div className="min-w-0 pr-3">
+            <div className="text-[10px] sm:text-xs text-base-content/70 leading-tight">
+              Total Kas Saat Ini
             </div>
             <div
-              className={`stat-value text-base sm:text-xl tabular-nums truncate ${
-                totals.current < 0 ? "text-rose-400" : "text-emerald-400"
+              className={`text-lg sm:text-2xl font-extrabold tabular-nums break-words leading-tight ${
+                totals.current < 0 ? "text-rose-600" : "text-emerald-600"
               }`}
             >
               {formatCompactRupiah(totals.current, true)}
             </div>
           </div>
 
-          <div className="stat bg-base-200 rounded-box px-3.5 py-2.5 border border-base-content/10 min-w-0">
-            <div className="stat-title text-[11px] sm:text-xs truncate">
-              Total Projected End
+          <div className="min-w-0 px-3 border-l border-base-content/10">
+            <div className="text-[10px] sm:text-xs text-base-content/70 leading-tight">
+              Total Proyeksi Akhir
             </div>
             <div
-              className={`stat-value text-base sm:text-xl tabular-nums truncate ${
-                totals.projected < 0 ? "text-rose-400" : "text-indigo-400"
+              className={`text-lg sm:text-2xl font-extrabold tabular-nums break-words leading-tight ${
+                totals.projected < 0 ? "text-rose-600" : "text-fuchsia-700"
               }`}
             >
               {formatCompactRupiah(totals.projected, true)}
             </div>
           </div>
 
-          <div className="stat bg-base-200 rounded-box px-3.5 py-2.5 border border-base-content/10 min-w-0">
-            <div className="stat-title text-[11px] sm:text-xs truncate">
-              Net Realized Flow
+          <div className="min-w-0 col-span-2 pt-3 mt-3 border-t border-base-content/10 lg:col-span-1 lg:px-3 lg:pt-0 lg:mt-0 lg:border-t-0 lg:border-l">
+            <div className="text-[10px] sm:text-xs text-base-content/70 leading-tight">
+              Arus Realisasi Bersih
             </div>
             <div
-              className={`stat-value text-base sm:text-xl tabular-nums truncate ${
+              className={`text-lg sm:text-2xl font-extrabold tabular-nums break-words leading-tight ${
                 totals.netRealizedFlow < 0
-                  ? "text-rose-400"
-                  : "text-emerald-400"
+                  ? "text-rose-600"
+                  : "text-emerald-600"
               }`}
             >
               {formatCompactRupiah(totals.netRealizedFlow, true)}
@@ -318,39 +390,29 @@ export function PortfolioDashboard({
           </div>
         </div>
 
-        {/* Health strip inner card */}
-        <div className="rounded-box border border-base-content/10 bg-base-200 px-3.5 py-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] sm:text-xs opacity-90">
-          <span>
-            <strong className="tabular-nums">{totals.total}</strong> project
-            {totals.total === 1 ? "" : "s"}
-          </span>
-          <span className="opacity-40">·</span>
-          <span>
-            <strong className="tabular-nums">{totals.realizedTxnCount}</strong>{" "}
-            realized txns
-          </span>
-          <span className="opacity-40">·</span>
-          <span>
-            <strong className="tabular-nums">{totals.plannedTxnCount}</strong>{" "}
-            planned txns
-          </span>
-        </div>
+        {/*
+          1. The old "coverage strip" is gone. It was a permanent nag: every
+             load scrolled past "N trx rencana belum direalisasi" whether or not
+             anything needed attention, and a count of planned rows is not a
+             problem by itself — a plan for next month is simply a plan.
+          2. The alert above only fires for a planned row dated BEFORE today.
+             That is the state worth interrupting for: the date has passed and
+             the money still is not in the realized curve.
+        */}
 
-        {/* Chart inner card */}
-        <div className="rounded-box  bg-base-100 p-3">
-          <div className="flex items-center justify-between gap-2 mb-1">
-            <h3 className="text-xs sm:text-sm font-semibold">
-              Portfolio Running Cashflow
-            </h3>
-          </div>
+        {/* Chart: sits directly on the card surface, no inner panel. */}
+        <div className="pt-1">
+          <h3 className="text-xs sm:text-sm font-semibold mb-1.5">
+            Arus Kas Portofolio Berjalan
+          </h3>
           {hasData ? (
-            <div className="h-[34svh] min-h-[220px] max-h-[360px] w-full">
-              <canvas ref={canvasRef} />
+            <div className="relative h-[34svh] min-h-[220px] max-h-[360px] w-full">
+              <canvas ref={canvasRef} className="absolute inset-0" />
             </div>
           ) : (
-            <div className="h-[34svh] min-h-[220px] max-h-[360px] w-full flex items-center justify-center rounded-box border border-dashed border-base-content/15 text-sm opacity-60">
-              No project data yet — add or seed a project to populate the
-              portfolio chart.
+            <div className="h-[34svh] min-h-[220px] max-h-[360px] w-full flex items-center justify-center rounded-box border border-dashed border-base-content/20 text-sm text-base-content/70">
+              Belum ada data proyek — tambahkan proyek untuk mengisi grafik
+              portofolio.
             </div>
           )}
         </div>

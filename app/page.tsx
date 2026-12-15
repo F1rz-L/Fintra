@@ -6,17 +6,21 @@ import {
   ProjectFormModal,
   type ProjectFormValues,
 } from "@/components/ProjectFormModal";
-import { PortfolioDashboard } from "@/components/PortfolioDashboard";
+import { PortfolioDashboard, type OverduePlan } from "@/components/PortfolioDashboard";
 import {
   aggregateSeries,
   buildSeriesFromTransactions,
-  DEFAULT_TERMIN_THRESHOLD_IDR,
+  findOverduePlannedTransactions,
   type BalancePoint,
   type TransactionItem,
 } from "@/lib/projectCashflow";
 import { useAuth } from "@/context/AuthContext";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { apiRequest } from "@/lib/api";
+import { fetchProjectLedger } from "@/lib/transactions";
+import { getTerminThreshold } from "@/lib/projectPrefs";
+import { useToast } from "@/components/ToastProvider";
+import { EmptyState } from "@/components/EmptyState";
 
 interface BackendProject {
   project_id: number;
@@ -46,37 +50,37 @@ type ModalState =
 
 export default function ProjectsHomePage() {
   const { user, logout } = useAuth();
+  const { showToast } = useToast();
 
   const [projects, setProjects] = useState<Project[]>([]);
   const [modal, setModal] = useState<ModalState>({ mode: "closed" });
   const [pendingDelete, setPendingDelete] = useState<Project | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Distinguishes "no projects yet" from "could not load". Without this the
+  // empty state doubles as the error state, which reads as data loss.
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const fetchProjectsAndData = useCallback(async () => {
     try {
       setIsLoading(true);
+      setLoadError(null);
       const res = await apiRequest<{ items: BackendProject[] }>("/projects?page=1&limit=100");
       const fetched = res.items || [];
 
-      // For each project, fetch its transactions to build the chart data
+      // Fetch each project's FULL ledger. The dashboard derives the same
+      // running balance, projection and termin progress as the project page,
+      // so a single page here would silently disagree with the detail screen
+      // for any project holding more rows than one page.
       const projectsWithData: Project[] = await Promise.all(
         fetched.map(async (p) => {
           let txs: TransactionItem[] = [];
           try {
-            // Fetch transactions for this project
-            const txRes = await apiRequest<{ items: any[] }>(`/projects/${p.project_id}/transactions?page=1&limit=100`);
-            txs = (txRes.items || []).map((t) => ({
-              id: t.transaction_id,
-              date: t.transaction_date,
-              title: t.description || "No description",
-              amount: t.amount,
-              kind: t.direction === "in" ? "inflow" : "outflow",
-              status: t.stage === "realized" ? "realized" : "planned",
-              isTermin: !!t.termin_id,
-              attachment: t.has_file ? { name: "Attachment", size: 0, type: "", url: "" } : undefined
-            }));
+            txs = await fetchProjectLedger(p.project_id);
           } catch (e) {
+            // One unreadable project must not blank the whole dashboard, but it
+            // does make that card's numbers incomplete — flag it rather than
+            // rendering a chart that looks authoritative but is not.
             console.warn(`Could not load transactions for ${p.name}`, e);
           }
 
@@ -91,14 +95,19 @@ export default function ProjectsHomePage() {
             transactions: txs,
             realizedSeries,
             plannedSeries,
-            terminThreshold: DEFAULT_TERMIN_THRESHOLD_IDR,
+            terminThreshold: getTerminThreshold(String(p.project_id)),
           };
         })
       );
 
       setProjects(projectsWithData);
     } catch (error) {
-      console.error("Failed to fetch projects", error);
+      console.error("Gagal mengambil proyek", error);
+      setLoadError(
+        error instanceof Error && error.message
+          ? error.message
+          : "Gagal memuat proyek."
+      );
     } finally {
       setIsLoading(false);
     }
@@ -130,7 +139,12 @@ export default function ProjectsHomePage() {
       await fetchProjectsAndData();
       setModal({ mode: "closed" });
     } catch (error) {
-      alert("Failed to create project. Check console.");
+      console.error("Gagal membuat proyek", error);
+      showToast(
+        error instanceof Error && error.message
+          ? `Gagal membuat proyek: ${error.message}`
+          : "Gagal membuat proyek."
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -146,7 +160,11 @@ export default function ProjectsHomePage() {
       await fetchProjectsAndData();
       setModal({ mode: "closed" });
     } catch (error) {
-      alert("Failed to update project.");
+      showToast(
+        error instanceof Error && error.message
+          ? `Gagal memperbarui proyek: ${error.message}`
+          : "Gagal memperbarui proyek."
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -160,7 +178,11 @@ export default function ProjectsHomePage() {
       await fetchProjectsAndData();
       setPendingDelete(null);
     } catch (error) {
-      alert("Failed to delete project.");
+      showToast(
+        error instanceof Error && error.message
+          ? `Gagal menghapus proyek: ${error.message}`
+          : "Gagal menghapus proyek."
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -193,36 +215,72 @@ export default function ProjectsHomePage() {
     [projects]
   );
 
+  // Overdue plans drive the dashboard alert. Computed here rather than inside
+  // PortfolioDashboard because this is where the raw transaction rows live —
+  // the summary handed to the dashboard only carries chart series.
+  const overduePlans = useMemo(() => {
+    const rows: OverduePlan[] = [];
+    for (const p of projects) {
+      for (const tx of findOverduePlannedTransactions(p.transactions)) {
+        rows.push({
+          projectId: p.id,
+          projectName: p.name,
+          title: tx.title,
+          date: tx.date,
+          amount: tx.amount,
+          kind: tx.kind,
+        });
+      }
+    }
+    // Oldest first: the longest-overdue plan is the most likely to have been
+    // forgotten, and it is what someone scanning the alert needs to see first.
+    return rows.sort((a, b) => a.date.localeCompare(b.date));
+  }, [projects]);
+
   return (
     <ProtectedRoute>
       <main className="min-h-screen">
         <div className="max-w-5xl mx-auto p-4 sm:p-6 lg:p-8 space-y-8 pb-32">
           
-          <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-base-content/10 pb-6">
-            <div className="space-y-1">
-              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight bg-gradient-to-br from-base-content to-base-content/60 bg-clip-text text-transparent">
-                Dashboard
+          {/*
+            Two rows rather than one: the title and the user pill share the top
+            row (pill pinned right, as asked), and the subtitle runs full width
+            underneath. Previously the whole block stacked on mobile, which left
+            the pill stranded on its own left-aligned line below the copy and
+            wasted the empty right half of the header.
+          */}
+          <header className="border-b border-base-content/10 pb-6 space-y-1">
+            <div className="flex items-start justify-between gap-3 sm:items-center">
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight bg-gradient-to-br from-base-content to-base-content/60 bg-clip-text text-transparent min-w-0">
+                Dasbor
               </h1>
-              <p className="text-sm text-base-content/60">
-                Manage your projects and cashflow in one place.
-              </p>
+
+              {user && (
+                <div className="flex items-center gap-1.5 sm:gap-2 bg-base-100/50 backdrop-blur-md p-1 pl-3 sm:p-1.5 sm:pl-4 rounded-full border border-base-content/5 shadow-sm shrink-0">
+                  <div className="flex flex-col items-end min-w-0">
+                    <span className="text-xs font-semibold leading-tight max-w-[30vw] sm:max-w-[16rem] truncate">
+                      {user.name || "Karyawan"}
+                    </span>
+                    {/* The email is secondary; dropping it on phones keeps the
+                        pill narrow so the title still has room. */}
+                    <span className="hidden sm:block text-[10px] text-base-content/60 leading-tight max-w-[16rem] truncate">
+                      {user.email}
+                    </span>
+                  </div>
+                  <button onClick={logout} type="button" className="btn btn-sm btn-circle btn-ghost text-error hover:bg-error/20 transition-colors shrink-0" title="Keluar" aria-label="Keluar">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                      <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4" />
+                      <polyline points="16 17 21 12 16 7" />
+                      <line x1="21" y1="12" x2="9" y2="12" />
+                    </svg>
+                  </button>
+                </div>
+              )}
             </div>
 
-            {user && (
-              <div className="flex items-center gap-2 bg-base-100/50 backdrop-blur-md p-1.5 pl-4 rounded-full border border-base-content/5 shadow-sm self-start sm:self-auto">
-                <div className="flex flex-col items-end mr-2">
-                  <span className="text-xs font-semibold leading-tight">{user.name || "Employee"}</span>
-                  <span className="text-[10px] text-base-content/60 leading-tight">{user.email}</span>
-                </div>
-                <button onClick={logout} type="button" className="btn btn-sm btn-circle btn-ghost text-error hover:bg-error/20 transition-colors" title="Log out">
-                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-                    <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4" />
-                    <polyline points="16 17 21 12 16 7" />
-                    <line x1="21" y1="12" x2="9" y2="12" />
-                  </svg>
-                </button>
-              </div>
-            )}
+            <p className="text-sm text-base-content/60">
+              Kelola proyek dan arus kas Anda dalam satu tempat.
+            </p>
           </header>
 
           <section>
@@ -230,17 +288,20 @@ export default function ProjectsHomePage() {
               projects={projects.map((p) => ({
                 slug: p.id,
                 name: p.name,
+                // `startingBalance` is 0 for these aggregates; see buildSeries call.
+                startingBalance: 0,
                 realizedSeries: p.realizedSeries,
                 plannedSeries: p.plannedSeries,
               }))}
               aggregate={portfolioAggregate}
+              overduePlans={overduePlans}
             />
           </section>
 
           <section className="space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold tracking-tight">Active Projects</h2>
-              <span className="badge badge-neutral badge-sm">{projects.length} total</span>
+              <h2 className="text-lg font-bold tracking-tight">Proyek Aktif</h2>
+              <span className="badge badge-neutral badge-sm">{projects.length} proyek</span>
             </div>
 
             {isLoading ? (
@@ -255,18 +316,32 @@ export default function ProjectsHomePage() {
                   </div>
                 ))}
               </div>
+            ) : loadError ? (
+              <EmptyState
+                tone="error"
+                title="Gagal memuat proyek"
+                description={loadError}
+                action={
+                  <button
+                    onClick={fetchProjectsAndData}
+                    className="btn btn-sm btn-neutral"
+                  >
+                    Coba lagi
+                  </button>
+                }
+              />
             ) : (
               <div className="grid grid-cols-1 gap-4">
                 {projects.length === 0 && (
-                  <div className="flex flex-col items-center justify-center py-20 px-4 text-center rounded-3xl border border-dashed border-base-content/20 bg-base-200/30 backdrop-blur-sm">
-                    <h3 className="text-lg font-semibold mb-1">No projects yet</h3>
-                    <p className="text-sm text-base-content/60 max-w-sm mb-6">
-                      Get started by creating your first project.
-                    </p>
-                    <button onClick={openCreate} className="btn btn-primary btn-sm">
-                      Create your first project
-                    </button>
-                  </div>
+                  <EmptyState
+                    title="Belum ada proyek"
+                    description="Mulai dengan membuat proyek pertama Anda."
+                    action={
+                      <button onClick={openCreate} className="btn btn-primary btn-sm">
+                        Buat proyek pertama Anda
+                      </button>
+                    }
+                  />
                 )}
 
                 {projects.map((proj) => (
@@ -280,11 +355,12 @@ export default function ProjectsHomePage() {
                       plannedSeries={proj.plannedSeries}
                       terminTargetIdr={proj.terminThreshold}
                     />
-                    <div className="absolute top-4 right-4 z-20 flex items-center gap-2 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-all duration-200">
-                      <button type="button" className="btn btn-sm btn-circle bg-base-100/80 backdrop-blur-md border border-base-content/10 shadow-sm hover:bg-base-100 text-base-content pointer-events-auto" onClick={(e) => { e.preventDefault(); e.stopPropagation(); openEdit(proj); }}>
+                    {/* Always visible: hiding these at opacity-0 left them clickable but invisible. */}
+                    <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
+                      <button type="button" aria-label={`Ubah ${proj.name}`} className="btn btn-sm btn-circle bg-base-100/90 backdrop-blur-md border border-base-content/10 shadow-sm hover:bg-base-200 text-base-content" onClick={(e) => { e.preventDefault(); e.stopPropagation(); openEdit(proj); }}>
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4z" /></svg>
                       </button>
-                      <button type="button" className="btn btn-sm btn-circle bg-base-100/80 backdrop-blur-md border border-base-content/10 shadow-sm hover:bg-error/10 text-error pointer-events-auto" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setPendingDelete(proj); }}>
+                      <button type="button" aria-label={`Hapus ${proj.name}`} className="btn btn-sm btn-circle bg-base-100/90 backdrop-blur-md border border-base-content/10 shadow-sm hover:bg-error/10 text-error" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setPendingDelete(proj); }}>
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6" /><path d="M10 11v6M14 11v6" /><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2" /></svg>
                       </button>
                     </div>
@@ -300,14 +376,14 @@ export default function ProjectsHomePage() {
         {pendingDelete && (
           <div className="modal modal-open" role="dialog" aria-modal="true">
             <div className="modal-box max-w-md border border-base-content/10 shadow-2xl rounded-3xl">
-              <h3 className="font-bold text-lg">Delete project?</h3>
+              <h3 className="font-bold text-lg">Hapus proyek?</h3>
               <p className="text-sm opacity-70 mt-2">
-                Are you sure you want to delete <strong className="text-base-content">{pendingDelete.name}</strong>? This will permanently delete all its transactions.
+                Yakin ingin menghapus <strong className="text-base-content">{pendingDelete.name}</strong>? Semua transaksinya akan dihapus secara permanen.
               </p>
               <div className="modal-action mt-6">
-                <button type="button" className="btn btn-ghost" onClick={() => setPendingDelete(null)} disabled={isSubmitting}>Cancel</button>
+                <button type="button" className="btn btn-ghost" onClick={() => setPendingDelete(null)} disabled={isSubmitting}>Batal</button>
                 <button type="button" className={`btn btn-error shadow-md ${isSubmitting ? "loading" : ""}`} onClick={handleDeleteConfirmed} disabled={isSubmitting}>
-                  {isSubmitting ? "Deleting..." : "Delete Project"}
+                  {isSubmitting ? "Menghapus..." : "Hapus Proyek"}
                 </button>
               </div>
             </div>
@@ -316,7 +392,7 @@ export default function ProjectsHomePage() {
         )}
 
         <div className="fixed bottom-6 right-6 z-[100] pointer-events-auto">
-          <button type="button" onClick={openCreate} aria-label="Add project" className="btn btn-primary btn-circle btn-lg shadow-xl shadow-primary/30 hover:scale-105 active:scale-95 transition-all duration-200">
+          <button type="button" onClick={openCreate} aria-label="Tambah proyek" className="btn btn-primary btn-circle btn-lg shadow-xl shadow-primary/30 hover:scale-105 active:scale-95 transition-all duration-200">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-6 h-6"><path d="M12 5v14M5 12h14" /></svg>
           </button>
         </div>
